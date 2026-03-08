@@ -1,0 +1,26 @@
+public class GifGeneratorController {
+
+    public static Id saveGifAsContentVersion(String hexcode) {
+        String base64Gif = GifGenerator.generate100x100Gif(hexcode);
+
+        ContentVersion cv = new ContentVersion();
+        cv.Title          = 'Generated_100x100_' + hexcode.replace('#','') + '.gif';
+        cv.PathOnClient   = 'Generated_100x100.gif';
+        cv.VersionData    = EncodingUtil.base64Decode(base64Gif);
+        cv.IsMajorVersion = true;
+        insert cv;
+
+        ContentVersion inserted = [
+            SELECT Id, ContentDocumentId
+            FROM ContentVersion
+            WHERE Id = :cv.Id
+        ];
+
+        return inserted.ContentDocumentId;
+    }
+
+    public static void run() {
+        Id docId = saveGifAsContentVersion('FF0000'); // red
+        System.debug('GIF saved! View at: /sfc/servlet.shepherd/document/download/' + docId);
+    }
+}

@@ -1,0 +1,178 @@
+public class GifGenerator {
+
+    public static String generate100x100Gif(String hexcode) {
+        Integer width  = 100;
+        Integer height = 100;
+
+        String hex = hexcode.replace('#', '').toUpperCase();
+        Integer r = hexToDec(hex.substring(0, 2));
+        Integer g = hexToDec(hex.substring(2, 4));
+        Integer b = hexToDec(hex.substring(4, 6));
+
+        List<Integer> bytes = new List<Integer>();
+
+        addString(bytes, 'GIF89a');
+        addShort(bytes, width);
+        addShort(bytes, height);
+        bytes.add(247);
+        bytes.add(0);
+        bytes.add(0);
+
+        for (Integer i = 0; i < 256; i++) {
+            bytes.add(r);
+            bytes.add(g);
+            bytes.add(b);
+        }
+
+        bytes.add(44);
+        addShort(bytes, 0);
+        addShort(bytes, 0);
+        addShort(bytes, width);
+        addShort(bytes, height);
+        bytes.add(0);
+
+        Integer lzwMinCodeSize = 8;
+        bytes.add(lzwMinCodeSize);
+
+        List<Integer> pixels = new List<Integer>();
+        for (Integer y = 0; y < height; y++) {
+            for (Integer x = 0; x < width; x++) {
+                pixels.add(255);
+            }
+        }
+
+        List<Integer> compressed = lzwCompress(pixels, lzwMinCodeSize);
+
+        Integer pos = 0;
+        while (pos < compressed.size()) {
+            Integer blockSize = Math.min(255, compressed.size() - pos);
+            bytes.add(blockSize);
+            for (Integer i = pos; i < pos + blockSize; i++) {
+                bytes.add(compressed[i]);
+            }
+            pos = pos + blockSize;
+        }
+        bytes.add(0);
+        bytes.add(59);
+
+        return EncodingUtil.base64Encode(intListToBlob(bytes));
+    }
+
+    private static Integer hexToDec(String h) {
+        String chars = '0123456789ABCDEF';
+        h = h.toUpperCase();
+        return (chars.indexOf(h.substring(0, 1)) * 16) + chars.indexOf(h.substring(1, 2));
+    }
+
+    private static List<Integer> lzwCompress(List<Integer> pixels, Integer minCodeSize) {
+        Integer clearCode = 1 << minCodeSize;
+        Integer eodCode   = clearCode + 1;
+        Integer nextCode  = clearCode + 2;
+        Integer codeSize  = minCodeSize + 1;
+
+        List<Integer> output = new List<Integer>();
+        Integer bitBuffer    = 0;
+        Integer bitBufferLen = 0;
+
+        Map<String, Integer> codeTable = new Map<String, Integer>();
+        for (Integer i = 0; i < clearCode; i++) {
+            codeTable.put(String.valueOf(i), i);
+        }
+
+        bitBuffer    = bitBuffer | (clearCode << bitBufferLen);
+        bitBufferLen = bitBufferLen + codeSize;
+        while (bitBufferLen >= 8) {
+            output.add(bitBuffer & 255);
+            bitBuffer    = bitBuffer >> 8;
+            bitBufferLen = bitBufferLen - 8;
+        }
+
+        String indexBuffer = String.valueOf(pixels[0]);
+
+        for (Integer i = 1; i < pixels.size(); i++) {
+            Integer k = pixels[i];
+            String combined = indexBuffer + ',' + String.valueOf(k);
+
+            if (codeTable.containsKey(combined)) {
+                indexBuffer = combined;
+            } else {
+                Integer code = codeTable.get(indexBuffer);
+                bitBuffer    = bitBuffer | (code << bitBufferLen);
+                bitBufferLen = bitBufferLen + codeSize;
+                while (bitBufferLen >= 8) {
+                    output.add(bitBuffer & 255);
+                    bitBuffer    = bitBuffer >> 8;
+                    bitBufferLen = bitBufferLen - 8;
+                }
+
+                if (nextCode < 4096) {
+                    codeTable.put(combined, nextCode);
+                    nextCode = nextCode + 1;
+                    if (nextCode > (1 << codeSize) && codeSize < 12) {
+                        codeSize = codeSize + 1;
+                    }
+                } else {
+                    codeTable.clear();
+                    for (Integer j = 0; j < clearCode; j++) {
+                        codeTable.put(String.valueOf(j), j);
+                    }
+                    bitBuffer    = bitBuffer | (clearCode << bitBufferLen);
+                    bitBufferLen = bitBufferLen + codeSize;
+                    while (bitBufferLen >= 8) {
+                        output.add(bitBuffer & 255);
+                        bitBuffer    = bitBuffer >> 8;
+                        bitBufferLen = bitBufferLen - 8;
+                    }
+                    codeSize = minCodeSize + 1;
+                    nextCode = clearCode + 2;
+                }
+
+                indexBuffer = String.valueOf(k);
+            }
+        }
+
+        Integer code = codeTable.get(indexBuffer);
+        bitBuffer    = bitBuffer | (code << bitBufferLen);
+        bitBufferLen = bitBufferLen + codeSize;
+        while (bitBufferLen >= 8) {
+            output.add(bitBuffer & 255);
+            bitBuffer    = bitBuffer >> 8;
+            bitBufferLen = bitBufferLen - 8;
+        }
+
+        bitBuffer    = bitBuffer | (eodCode << bitBufferLen);
+        bitBufferLen = bitBufferLen + codeSize;
+        while (bitBufferLen >= 8) {
+            output.add(bitBuffer & 255);
+            bitBuffer    = bitBuffer >> 8;
+            bitBufferLen = bitBufferLen - 8;
+        }
+
+        if (bitBufferLen > 0) {
+            output.add(bitBuffer & 255);
+        }
+
+        return output;
+    }
+
+    private static void addString(List<Integer> bytes, String s) {
+        for (Integer i = 0; i < s.length(); i++) {
+            bytes.add(s.charAt(i));
+        }
+    }
+
+    private static void addShort(List<Integer> bytes, Integer value) {
+        bytes.add(value & 255);
+        bytes.add((value >> 8) & 255);
+    }
+
+    private static Blob intListToBlob(List<Integer> bytes) {
+        String hexChars = '0123456789ABCDEF';
+        String hexStr = '';
+        for (Integer b : bytes) {
+            Integer val = b & 255;
+            hexStr = hexStr + hexChars.substring(val >> 4, (val >> 4) + 1) + hexChars.substring(val & 15, (val & 15) + 1);
+        }
+        return EncodingUtil.convertFromHex(hexStr);
+    }
+}
