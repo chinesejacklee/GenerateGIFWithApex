@@ -1,6 +1,6 @@
 public class GifGenerator {
 
-    public static String generate100x100Gif(String hexcode) {
+    public static String generate100x100Gif(String hexcode, String letter) {
         Integer width  = 100;
         Integer height = 100;
 
@@ -8,6 +8,9 @@ public class GifGenerator {
         Integer r = hexToDec(hex.substring(0, 2));
         Integer g = hexToDec(hex.substring(2, 4));
         Integer b = hexToDec(hex.substring(4, 6));
+
+        String upperLetter = letter.toUpperCase().substring(0, 1);
+        String bitmap = getLetterBitmap(upperLetter);
 
         List<Integer> bytes = new List<Integer>();
 
@@ -18,10 +21,19 @@ public class GifGenerator {
         bytes.add(0);
         bytes.add(0);
 
+        // ── Global Colour Table ──────────────────────────────────────
+        // Index 0 = background colour (from hexcode)
+        // Index 1 = dark blue (for the letter)
         for (Integer i = 0; i < 256; i++) {
-            bytes.add(r);
-            bytes.add(g);
-            bytes.add(b);
+            if (i == 1) {
+                bytes.add(0);   // R - dark blue
+                bytes.add(0);   // G - dark blue
+                bytes.add(139); // B - dark blue
+            } else {
+                bytes.add(r);
+                bytes.add(g);
+                bytes.add(b);
+            }
         }
 
         bytes.add(44);
@@ -34,10 +46,28 @@ public class GifGenerator {
         Integer lzwMinCodeSize = 8;
         bytes.add(lzwMinCodeSize);
 
+        // ── Draw letter using 5x7 bitmap font scaled to 8x8 per pixel ──
+        // Letter area: 40x56px, centered in 100x100
+        Integer xOffset  = 30; // (100 - 5*8) / 2
+        Integer yOffset  = 22; // (100 - 7*8) / 2
+        Integer scale    = 8;
+        Integer fontCols = 5;
+        Integer fontRows = 7;
+
         List<Integer> pixels = new List<Integer>();
         for (Integer y = 0; y < height; y++) {
             for (Integer x = 0; x < width; x++) {
-                pixels.add(255);
+                Integer val = 0;
+                if (x >= xOffset && x < xOffset + fontCols * scale &&
+                    y >= yOffset && y < yOffset + fontRows * scale) {
+                    Integer fontX = (x - xOffset) / scale;
+                    Integer fontY = (y - yOffset) / scale;
+                    Integer bitmapIndex = fontY * fontCols + fontX;
+                    if (bitmap.substring(bitmapIndex, bitmapIndex + 1) == '1') {
+                        val = 1;
+                    }
+                }
+                pixels.add(val);
             }
         }
 
@@ -56,6 +86,41 @@ public class GifGenerator {
         bytes.add(59);
 
         return EncodingUtil.base64Encode(intListToBlob(bytes));
+    }
+
+    // ── 5x7 bitmap font (35 chars per letter, row-major, MSB left) ───
+    private static String getLetterBitmap(String letter) {
+        Map<String, String> bitmaps = new Map<String, String>();
+        bitmaps.put('A', '01110100011000111111100011000110001');
+        bitmaps.put('B', '11110100011000111110100011000111110');
+        bitmaps.put('C', '01110100001000010000100001000001110');
+        bitmaps.put('D', '11110100011000110001100011000111110');
+        bitmaps.put('E', '11111100001000011110100001000011111');
+        bitmaps.put('F', '11111100001000011110100001000010000');
+        bitmaps.put('G', '01110100001000010111100011000101110');
+        bitmaps.put('H', '10001100011000111111100011000110001');
+        bitmaps.put('I', '11111001000010000100001000010011111');
+        bitmaps.put('J', '00111000010000100001000011000101110');
+        bitmaps.put('K', '10001100101010011000101001001010001');
+        bitmaps.put('L', '10000100001000010000100001000011111');
+        bitmaps.put('M', '10001110111010110001100011000110001');
+        bitmaps.put('N', '10001110011010110011100011000110001');
+        bitmaps.put('O', '01110100011000110001100011000101110');
+        bitmaps.put('P', '11110100011000111110100001000010000');
+        bitmaps.put('Q', '01110100011000110001101011001101111');
+        bitmaps.put('R', '11110100011000111110101001001010001');
+        bitmaps.put('S', '01111100001000001110000010000111110');
+        bitmaps.put('T', '11111001000010000100001000010000100');
+        bitmaps.put('U', '10001100011000110001100011000101110');
+        bitmaps.put('V', '10001100011000110001100010101000100');
+        bitmaps.put('W', '10001100011000110101110111000110001');
+        bitmaps.put('X', '10001100010101000100010110001100011');
+        bitmaps.put('Y', '10001100010101000100001000010000100');
+        bitmaps.put('Z', '11111000010001000100010001000011111');
+        if (bitmaps.containsKey(letter)) {
+            return bitmaps.get(letter);
+        }
+        return '00000000000000000000000000000000000';
     }
 
     private static Integer hexToDec(String h) {
